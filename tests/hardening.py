@@ -139,6 +139,43 @@ class Hardening(unittest.TestCase):
         self.assertIn('error:', result.stdout)
         self.assertEqual(self.out.read_text(), 'not a directory')
 
+    def test_publication_refuses_protected_destinations(self):
+        destination = self.repo / 'subdir'
+        destination.mkdir()
+        source = destination / 'context.json'
+        source.write_text('{"fixture": "tracked source"}')
+        subprocess.run(['git', '-C', str(self.repo), 'add', 'subdir/context.json'], check=True)
+        self.out = destination
+        self.assertIn('tracked repository files', self.pack(code=4).stdout)
+        self.assertEqual(source.read_text(), '{"fixture": "tracked source"}')
+        self.out = self.repo
+        self.assertIn('repository root', self.pack(code=4).stdout)
+        self.out = self.root / 'output-link'
+        self.out.symlink_to(destination, target_is_directory=True)
+        self.assertIn('symbolic link', self.pack(code=4).stdout)
+
+    def test_publication_refuses_separate_git_metadata(self):
+        worktree = self.root / 'separate'
+        git_dir = self.root / 'git-storage'
+        subprocess.run(['git', 'init', '-q', '--separate-git-dir', str(git_dir), str(worktree)],
+                       check=True)
+        self.repo = worktree
+        self.out = git_dir / 'absent' / 'deeper'
+        self.assertIn('Git metadata', self.pack(code=4).stdout)
+        self.assertFalse(self.out.exists())
+
+    def test_active_publication_keeps_the_prior_pack(self):
+        (self.repo / 'safe.txt').write_text('safe')
+        self.pack('--include', 'safe.txt')
+        previous = {entry.name: entry.read_bytes() for entry in self.out.iterdir()}
+        lock = self.out / '.scent-publish.lock'
+        lock.write_text('active fixture')
+        result = self.pack('--task', 'later generation', code=4)
+        self.assertIn('output directory is busy', result.stdout)
+        self.assertEqual(lock.read_text(), 'active fixture')
+        self.assertEqual({entry.name: entry.read_bytes() for entry in self.out.iterdir() if entry != lock},
+                         previous)
+
     def test_atomic_hardlink_replacement(self):
         (self.repo / 'safe.txt').write_text('safe')
         self.out.mkdir()

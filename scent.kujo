@@ -283,7 +283,7 @@ func path_has_symlink_segment(path) {
             continue
         }
         current = path_join(current, part)
-        if path_exists(current) && path_is_symlink(current) {
+        if is_link(current) {
             return true
         }
     }
@@ -292,6 +292,7 @@ func path_has_symlink_segment(path) {
 
 func validate_scoped_paths(repo_root, paths, flag_name) {
     normalized := []
+    seen := {}
     i := 0
     while i < len(paths) {
         raw := trim(to_string(paths[i]))
@@ -310,7 +311,11 @@ func validate_scoped_paths(repo_root, paths, flag_name) {
         if path_has_symlink_segment(full) {
             return err(flag_name + " path cannot contain a symlink: " + raw, 2)
         }
-        normalized = push(normalized, normalize_selector(repo_root, raw))
+        selector := normalize_selector(repo_root, raw)
+        if has_key(seen, selector) == 0 {
+            seen[selector] = 1
+            normalized = push(normalized, selector)
+        }
         i = i + 1
     }
     return ok(normalized)
@@ -392,23 +397,33 @@ func run_process(args) {
     }
 }
 
-func canonical_path_for_scope(path) {
-    raw := strip_trailing_slashes(to_string(path))
-    if path_exists(raw) {
-        resolved := run_process(["realpath", raw])
-        if resolved.success {
-            return strip_trailing_slashes(trim(to_string(resolved.stdout)))
-        }
-    }
+func run_git(repo_root, arguments) {
+    argv := concat(["git", "--no-optional-locks", "--no-pager", "--literal-pathspecs",
+                    "-c", "core.fsmonitor=false", "-C", repo_root], arguments)
+    environment := {"PATH": env_or("PATH", "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"), "LC_ALL": "C"}
+    try {
+        result := spawn_process(argv, {"inherit_env": false, "env": environment,
+                                      "timeout_ms": 5000, "max_output_bytes": 1048576})
+        if !result.stdout_truncated && !result.stderr_truncated { return result }
+    } except e {}
+    return {"success": false, "stdout": ""}
+}
 
-    parent := dirname(raw)
-    if path_exists(parent) {
-        resolved_parent := run_process(["realpath", parent])
-        if resolved_parent.success {
-            return path_join(strip_trailing_slashes(trim(to_string(resolved_parent.stdout))), basename(raw))
-        }
+func canonical_path_for_scope(path) {
+    existing := strip_trailing_slashes(to_string(path))
+    suffix := ""
+    while !path_entry_exists(existing) {
+        component := basename(existing)
+        parent := dirname(existing)
+        if parent == existing || component == ".." { return "" }
+        if component != "." { suffix = path_join(component, suffix) }
+        existing = parent
     }
-    return raw
+    resolved := run_process(["realpath", existing])
+    if !resolved.success || !ends_with(resolved.stdout, "\n") { return "" }
+    absolute := substring(resolved.stdout, 0, len(resolved.stdout) - 1)
+    if suffix == "" { return absolute }
+    return path_join(absolute, suffix)
 }
 
 func split_nul_records(text) {
@@ -435,24 +450,24 @@ func inspect_git(repo_root) {
         "diff_summary": []
     }
 
-    staged_res := run_process(["git", "-C", repo_root, "diff", "--name-only", "--cached", "-z"])
+    staged_res := run_git(repo_root, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "--cached", "-z"])
     if !staged_res.success {
         return result
     }
 
-    unstaged_res := run_process(["git", "-C", repo_root, "diff", "--name-only", "-z"])
+    unstaged_res := run_git(repo_root, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z"])
     if !unstaged_res.success {
         return result
     }
 
-    untracked_res := run_process(["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard", "-z"])
+    untracked_res := run_git(repo_root, ["ls-files", "--others", "--exclude-standard", "-z"])
     if !untracked_res.success {
         return result
     }
 
     result["available"] = true
 
-    branch_res := run_process(["git", "-C", repo_root, "rev-parse", "--abbrev-ref", "HEAD"])
+    branch_res := run_git(repo_root, ["rev-parse", "--abbrev-ref", "HEAD"])
     if branch_res.success {
         branch := trim(to_string(branch_res.stdout))
         if branch != "" {
@@ -460,7 +475,7 @@ func inspect_git(repo_root) {
         }
     }
 
-    commit_res := run_process(["git", "-C", repo_root, "rev-parse", "--short", "HEAD"])
+    commit_res := run_git(repo_root, ["rev-parse", "--short", "HEAD"])
     if commit_res.success {
         commit := trim(to_string(commit_res.stdout))
         if commit != "" {
@@ -695,6 +710,10 @@ func collect_candidates(repo_root, git_info, instruction_files, includes, exclud
     i := 0
     while i < len(includes) {
         inc := includes[i]
+        if inc == "." {
+            i = i + 1
+            continue
+        }
         inc_abs := resolve_path(repo_root, inc)
         if path_exists(inc_abs) {
             if path_is_file(inc_abs) {
@@ -953,6 +972,7 @@ func select_candidates(opts, repo_root, candidates) {
         seen[rel] = 1
         c["selected"] = true
         c["selection_reason"] = s["reason"]
+        c["selection_score"] = s["score"]
         selected = push(selected, c)
         i = i + 1
     }
@@ -997,6 +1017,7 @@ func select_candidates(opts, repo_root, candidates) {
             seen[c["rel_path"]] = 1
             c["selected"] = true
             c["selection_reason"] = "nearby test for selected source"
+            c["selection_score"] = 0
             selected = push(selected, c)
         }
         i = i + 1
@@ -1017,6 +1038,7 @@ func select_candidates(opts, repo_root, candidates) {
             seen[rel] = 1
             c["selected"] = true
             c["selection_reason"] = "fallback baseline selection"
+            c["selection_score"] = 0
             selected = push(selected, c)
             i = i + 1
         }
@@ -1681,33 +1703,36 @@ func ensure_dir(path) {
     return create_dir(path)
 }
 
+func is_link(path) {
+    try { return path_is_symlink(path) } except e { return false }
+}
+
 func path_entry_exists(path) {
-    parent := dirname(path)
-    if !path_exists(parent) || !path_is_dir(parent) {
-        return false
-    }
-    try {
-        return contains(list_dir(parent), basename(path))
-    } except e {
-        return false
-    }
+    return path_exists(path) || is_link(path)
+}
+
+func artifact_mode(path) {
+    if path_is_file(path) && !is_link(path) { return io_file_metadata(path)["mode"] % 512 }
+    return 384
+}
+
+func artifact_fits(content) {
+    return len(content) <= 2097152 || utf8_byte_len(content) <= 8388608
 }
 
 func write_text(path, content) {
-    # Preserve write_file's 8 MiB ceiling. UTF-8 uses at most four bytes per
-    # character, so small artifacts need no additional byte-count allocation.
-    if len(content) > 2097152 && utf8_byte_len(content) > 8388608 {
+    if !artifact_fits(content) {
         return err("artifact exceeds the 8388608-byte write limit: " + path, 4)
     }
+    try { return write_text_mode(path, content, artifact_mode(path)) }
+    except e { return err("failed to write " + path + ": " + to_string(e), 4) }
+}
+
+func write_text_mode(path, content, mode) {
     temporary := path + ".scent-" + uuid_v4() + ".tmp"
     try {
         if !ensure_dir(dirname(path)) {
             return err("failed to create parent directory for " + path, 4)
-        }
-        mode := 384
-        if path_exists(path) && !path_is_symlink(path) && path_is_file(path) {
-            previous := io_file_metadata(path)
-            mode = previous["mode"] % 512
         }
         # Start private, preserve existing ordinary permissions, then publish
         # atomically. Never follow final symlinks or write through hard links.
@@ -1750,6 +1775,99 @@ func delete_stale_file(path) {
     } except e {
         return err("failed to delete stale artifact " + path + ": " + to_string(e), 4)
     }
+}
+
+func published_inside_git_metadata(repo_root, directory) {
+    result := run_git(repo_root, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    if !result.success || !ends_with(result.stdout, "\n") { return true }
+    path := substring(result.stdout, 0, len(result.stdout) - 1)
+    common := canonical_path_for_scope(path)
+    return common == "" || directory == common || starts_with(directory, common + "/")
+}
+
+func scoped_output_error(repo_root, out_dir, resolved) {
+    if is_link(strip_trailing_slashes(out_dir)) { return "output directory cannot be a symbolic link: " + out_dir }
+    if resolved == "" { return "cannot resolve output directory: " + out_dir }
+    if resolved == "/" || resolved == repo_root || starts_with(repo_root, resolved + "/") {
+        return "output directory cannot be the repository root or its parent: " + out_dir
+    }
+    git_dir := path_join(repo_root, ".git")
+    if resolved == git_dir || starts_with(resolved, git_dir + "/") {
+        return "output directory cannot be inside Git metadata: " + out_dir
+    }
+    if starts_with(out_dir, repo_root + "/") && path_has_symlink_segment(out_dir) {
+        return "output path inside the repository cannot contain a symbolic link: " + out_dir
+    }
+    if path_is_file(git_dir) && published_inside_git_metadata(repo_root, resolved) {
+        return "cannot publish inside separate or unresolved Git metadata: " + out_dir
+    }
+    if starts_with(resolved, repo_root + "/") && path_exists(git_dir) {
+        checks := ["ls-files", "-z", "--"]
+        relative := path_rel(repo_root, resolved)
+        for name in ["context.md", "context.json", "manifest.json", "files.json", "redactions.json", "metadata.json"] {
+            checks = push(checks, path_join(relative, name))
+        }
+        tracked := run_git(repo_root, checks)
+        if !tracked.success || tracked.stdout != "" {
+            return "cannot publish over tracked repository files: " + out_dir
+        }
+    }
+    return ""
+}
+
+func publish_artifacts(out_dir, artifacts, format_value) {
+    for artifact in artifacts {
+        path := path_join(out_dir, artifact["name"])
+        if !artifact_fits(artifact["content"]) {
+            return err("artifact exceeds the 8388608-byte write limit: " + path, 4)
+        }
+        if path_entry_exists(path) && !path_is_file(path) && !is_link(path) {
+            return err("artifact path is not a regular file: " + path, 4)
+        }
+    }
+    lock := path_join(out_dir, ".scent-publish.lock")
+    try {
+        if !ensure_dir(out_dir) { return err("cannot create output directory: " + out_dir, 4) }
+        _ = io_write_private_file(lock, "Scent publication lock", 384)
+    } except e { return err("output directory is busy or unavailable: " + out_dir, 4) }
+
+    result := ok(true)
+    try { result = publish_locked(out_dir, artifacts, format_value) }
+    except e { result = err("failed to publish pack: " + to_string(e), 4) }
+    unlocked := delete_stale_file(lock)
+    if !unlocked["ok"] {
+        return err("pack lock cleanup failed: " + lock + "; " + unlocked["error"], 4)
+    }
+    return result
+}
+
+func publish_locked(out_dir, artifacts, format_value) {
+    stale := ""
+    if format_value == "md" { stale = path_join(out_dir, "context.json") }
+    else if format_value == "json" { stale = path_join(out_dir, "context.md") }
+    if stale != "" && path_entry_exists(stale) && !path_is_file(stale) && !is_link(stale) {
+        return err("cannot replace stale artifact because it is not a file: " + stale, 4)
+    }
+
+    metadata_path := path_join(out_dir, "metadata.json")
+    metadata_mode := artifact_mode(metadata_path)
+    invalidated := delete_stale_file(metadata_path)
+    if !invalidated["ok"] { return invalidated }
+    if stale != "" {
+        removed := delete_stale_file(stale)
+        if !removed["ok"] { return removed }
+    }
+    for artifact in artifacts {
+        path := path_join(out_dir, artifact["name"])
+        result := ok(true)
+        if artifact["name"] == "metadata.json" {
+            result = write_text_mode(path, artifact["content"], metadata_mode)
+        } else {
+            result = write_text(path, artifact["content"])
+        }
+        if !result["ok"] { return result }
+    }
+    return ok(true)
 }
 
 func summary_payload(result) {
@@ -1798,6 +1916,10 @@ func run_pack(opts, raw_flags) {
 
     candidate_excludes := opts["exclude"]
     normalized_out_dir := canonical_path_for_scope(out_dir)
+    if !opts["dry_run"] {
+        output_error := scoped_output_error(repo_root, out_dir, normalized_out_dir)
+        if output_error != "" { return err(output_error, 4) }
+    }
     if normalized_out_dir != repo_root && starts_with(normalized_out_dir, repo_root + "/") {
         candidate_excludes = push(candidate_excludes, normalized_out_dir)
     }
@@ -1840,7 +1962,7 @@ func run_pack(opts, raw_flags) {
         selected_files = push(selected_files, {
             "path": selected_candidate["rel_path"],
             "reason": selected_candidate["selection_reason"],
-            "score": score_candidate(selected_candidate, opts, repo_root)["score"],
+            "score": selected_candidate["selection_score"],
             "size_bytes": selected_candidate["size_bytes"],
             "estimated_tokens": estimate_tokens(content),
             "included": true,
@@ -2106,55 +2228,23 @@ func run_pack(opts, raw_flags) {
 
     context_md_path := null
     context_json_path := null
-
-    if !opts["dry_run"] {
-        if format_value == "md" {
-            stale_json := delete_stale_file(path_join(out_dir, "context.json"))
-            if !stale_json["ok"] {
-                return stale_json
-            }
-        } else if format_value == "json" {
-            stale_markdown := delete_stale_file(path_join(out_dir, "context.md"))
-            if !stale_markdown["ok"] {
-                return stale_markdown
-            }
-        }
-
-        if format_value == "md" || format_value == "both" {
-            context_md_path = path_join(out_dir, "context.md")
-            w1 := write_text(context_md_path, markdown)
-            if !w1["ok"] {
-                return w1
-            }
-        }
-        if format_value == "json" || format_value == "both" {
-            context_json_path = path_join(out_dir, "context.json")
-            w2 := write_text(context_json_path, to_json_pretty(context_json_obj))
-            if !w2["ok"] {
-                return w2
-            }
-        }
-
-        w3 := write_text(path_join(out_dir, "manifest.json"), to_json_pretty(manifest))
-        if !w3["ok"] {
-            return w3
-        }
-
-        w4 := write_text(path_join(out_dir, "files.json"), to_json_pretty(files_json))
-        if !w4["ok"] {
-            return w4
-        }
-
-        w5 := write_text(path_join(out_dir, "redactions.json"), to_json_pretty(redactions))
-        if !w5["ok"] {
-            return w5
-        }
-
-        w6 := write_text(path_join(out_dir, "metadata.json"), to_json_pretty(metadata))
-        if !w6["ok"] {
-            return w6
-        }
+    artifacts := []
+    if format_value == "md" || format_value == "both" {
+        context_md_path = path_join(out_dir, "context.md")
+        artifacts = push(artifacts, {"name": "context.md", "content": markdown})
     }
+    if format_value == "json" || format_value == "both" {
+        context_json_path = path_join(out_dir, "context.json")
+        artifacts = push(artifacts, {"name": "context.json", "content": to_json_pretty(context_json_obj)})
+    }
+    artifacts = concat(artifacts, [
+        {"name": "manifest.json", "content": to_json_pretty(manifest)},
+        {"name": "files.json", "content": to_json_pretty(files_json)},
+        {"name": "redactions.json", "content": to_json_pretty(redactions)},
+        {"name": "metadata.json", "content": to_json_pretty(metadata)}
+    ])
+    published := publish_artifacts(out_dir, artifacts, format_value)
+    if !published["ok"] { return published }
 
     return ok({
         "output_dir": out_dir,
