@@ -68,6 +68,36 @@ class Hardening(unittest.TestCase):
         types = [r['redaction_type'] for r in self.context()['redactions']]
         self.assertEqual(types.count('jwt'), 3)
 
+    def test_inline_credentials_and_equals_task_do_not_escape(self):
+        task_secret = 'fixture-private-task-value'
+        json_secret = 'fixture private JSON value'
+        yaml_secret = 'fixture private YAML body'
+        (self.repo / 'config.json').write_text(
+            json.dumps({'ordinary': 'keep', 'nested': {'accessToken': json_secret + ' "quoted"'}}))
+        (self.repo / 'config.yml').write_text(f'password: |-\n  {yaml_secret}\npublic: keep\n')
+        result = self.pack('--include', 'config.json', '--include', 'config.yml',
+                           '--task', 'TOKEN=' + task_secret)
+        for artifact in self.out.iterdir():
+            text = artifact.read_text()
+            for secret in (task_secret, json_secret, yaml_secret):
+                self.assertNotIn(secret, text, artifact.name)
+                self.assertNotIn(secret, result.stdout)
+        metadata = json.loads((self.out / 'metadata.json').read_text())
+        self.assertIn('TOKEN=[REDACTED:TOKEN]', metadata['flags'])
+        rejected = subprocess.run([KUJO, 'run', str(SCRIPT), 'pack',
+                                   '--task=TOKEN=' + task_secret, '--bogus',
+                                   '--out', str(self.out)], cwd=self.repo, text=True,
+                                  capture_output=True, timeout=120)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertNotIn(task_secret, rejected.stdout + rejected.stderr)
+        context = self.context()
+        files = {row['path']: row['content'] for row in context['selected_files']}
+        self.assertEqual(json.loads(files['config.json']),
+                         {'ordinary': 'keep', 'nested': {'accessToken': '[REDACTED:JSON_CREDENTIAL]'}})
+        self.assertEqual(files['config.yml'], 'password: [REDACTED:PASSWORD]\n\npublic: keep\n')
+        self.assertIn(('config.json', 1, 'json_credential'),
+                      [(row['file'], row['line'], row['redaction_type']) for row in context['redactions']])
+
     def test_private_key_provenance(self):
         (self.repo / 'keys.txt').write_text('-----BEGIN PRIVATE KEY-----\nprivate\n'
             '-----END PRIVATE KEY-----\npassword=example\n')

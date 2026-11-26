@@ -102,7 +102,7 @@ func parse_cli(argv) {
     try {
         parsed = parser.parse()
     } except parse_error {
-        return err(usage_text() + "\n\n" + to_string(parse_error), 2)
+        return err(usage_text() + "\n\nInvalid command arguments.", 2)
     }
 
     positionals := []
@@ -122,7 +122,7 @@ func parse_cli(argv) {
             return err(usage_text(), 2)
         }
         if cmd != "pack" {
-            return err("unknown command: " + cmd + "\n\n" + usage_text(), 2)
+            return err("unknown command; expected pack\n\n" + usage_text(), 2)
         }
     }
 
@@ -1116,12 +1116,74 @@ func credential_assignment(line) {
     return {"ok": false, "key": "", "prefix": "", "separator": ""}
 }
 
+func json_credential_pattern() {
+    term := "(?:api[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?token|password|passwd|secret|token|cookie|webhook|authorization)"
+    key := "(?:[a-z0-9_.-]+[_.-])?" + term + "(?:[_.-][a-z0-9_.-]+)?"
+    return "(?i)(\"" + key + "\"[ \\t]*:[ \\t]*)(\"(?:[^\"\\\\\\r\\n]|\\\\.)*\"|[^\\s,}\\]\\[{\"]+)"
+}
+
+func line_indent(line) {
+    stripped := regex_replace(line, "^[ \\t]+", "")
+    width := len(line)
+    return width - len(stripped)
+}
+
+func yaml_redaction_step(line, indent) {
+    width := line_indent(line)
+    if indent >= 0 {
+        if trim(line) == "" { return {"line": "", "indent": indent} }
+        if width > indent { return {"line": "", "indent": indent} }
+    }
+    if regex_match(line, "(?i)^[ \\t]*(?:[a-z0-9_.-]+[_.-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?token|password|passwd|secret|token|cookie|webhook)(?:[_.-][a-z0-9_.-]+)?[ \\t]*:[ \\t]*[|>][0-9+-]{0,2}[ \\t]*(?:#.*)?$") {
+        return {"line": line, "indent": width}
+    }
+    return {"line": line, "indent": -1}
+}
+
+func mask_yaml_blocks(text) {
+    if !regex_match(text, ":[ \\t]*[|>]") { return text }
+    lines := split(text, "\n")
+    output := []
+    block_indent := -1
+    for line in lines {
+        step := yaml_redaction_step(line, block_indent)
+        block_indent = step["indent"]
+        masked_line := step["line"]
+        output = push(output, masked_line)
+    }
+    return join(output, "\n")
+}
+
+func mask_json_credentials(text) {
+    if contains(text, "\"") == 0 || contains(text, ":") == 0 { return {"text": text, "lines": {}} }
+    pattern := json_credential_pattern()
+    if !regex_match(text, pattern) { return {"text": text, "lines": {}} }
+    lines := split(text, "\n")
+    changed := {}
+    idx := 0
+    while idx < len(lines) {
+        line := lines[idx]
+        sanitized := regex_replace(line, pattern, "$1\"[REDACTED:JSON_CREDENTIAL]\"")
+        if line != sanitized {
+            lines[idx] = sanitized
+            changed[to_string(idx + 1)] = true
+        }
+        idx = idx + 1
+    }
+    return {"text": join(lines, "\n"), "lines": changed}
+}
+
 func redact_text(file, content) {
+    structured := mask_json_credentials(mask_yaml_blocks(to_string(content)))
+    return redact_legacy_text(file, structured["text"], structured["lines"])
+}
+
+func redact_legacy_text(file, content, structured_lines) {
     redactions := []
     text := to_string(content)
     # Conservative prefilter: every supported credential rule requires one of
     # these markers. Ordinary text avoids all per-line pattern machinery.
-    candidate_pattern := "[=:]|-----BEGIN|sk-|ghp_|github_pat_|AKIA|sk_live_|[A-Za-z0-9_-]{8,}[.][A-Za-z0-9_-]{8,}[.][A-Za-z0-9_-]{8,}"
+    candidate_pattern := "[=:]|-----BEGIN|sk-|gh[pousr]_|github_pat_|AKIA|sk_live_|[A-Za-z0-9_-]{8,}[.][A-Za-z0-9_-]{8,}[.][A-Za-z0-9_-]{8,}"
     if !regex_match(text, candidate_pattern) {
         return {"content": text, "redactions": [], "line_map": {}}
     }
@@ -1146,7 +1208,7 @@ func redact_text(file, content) {
 
     token_patterns := [
         ["sk-[A-Za-z0-9_-]{20,}", "[REDACTED:TOKEN]", "openai_token", "sk-"],
-        ["ghp_[A-Za-z0-9_]{20,}", "[REDACTED:TOKEN]", "github_token", "ghp_"],
+        ["gh[pousr]_[A-Za-z0-9_]{20,}", "[REDACTED:TOKEN]", "github_token", "gh"],
         ["github_pat_[A-Za-z0-9_]{20,}", "[REDACTED:TOKEN]", "github_token", "github_pat_"],
         ["AKIA[0-9A-Z]{16}", "[REDACTED:ACCESS_KEY]", "aws_access_key", "AKIA"],
         ["sk_live_[A-Za-z0-9]{16,}", "[REDACTED:TOKEN]", "stripe_token", "sk_live_"]
@@ -1189,13 +1251,19 @@ func redact_text(file, content) {
             continue
         }
 
+        if has_key(structured_lines, to_string(line_no)) {
+            line_map[to_string(line_no)] = output_line
+            redactions = push(redactions, {"file": file, "line": line_no,
+                                          "redaction_type": "json_credential", "placeholder": "[REDACTED:JSON_CREDENTIAL]"})
+        }
+
         secret_line := false
         placeholder := ""
         redaction_type := ""
         assignment := credential_assignment(line)
 
         p_idx := 0
-        while assignment["ok"] && p_idx < len(patterns) {
+        while has_key(structured_lines, to_string(line_no)) == 0 && assignment["ok"] && p_idx < len(patterns) {
             p := patterns[p_idx]
             if assignment["ok"] && credential_key_matches(assignment["key"], p[0]) {
                 secret_line = true
@@ -2006,9 +2074,19 @@ func run_pack(opts, raw_flags) {
 
     sanitized_flags := []
     loop_idx = 0
+    task_value_next := false
     while loop_idx < len(raw_flags) {
-        sanitized_flag := redact_text("[command]", to_string(raw_flags[loop_idx]))
-        sanitized_flags = push(sanitized_flags, sanitized_flag["content"])
+        flag := to_string(raw_flags[loop_idx])
+        if task_value_next {
+            sanitized_flags = push(sanitized_flags, task_text)
+            task_value_next = false
+        } else if starts_with(flag, "--task=") {
+            sanitized_flags = push(sanitized_flags, "--task=" + task_text)
+        } else {
+            sanitized_flag := redact_text("[command]", flag)
+            sanitized_flags = push(sanitized_flags, sanitized_flag["content"])
+            task_value_next = flag == "--task"
+        }
         loop_idx = loop_idx + 1
     }
 
@@ -2591,7 +2669,7 @@ test "ten bug regressions" {
     require_truthy(contains(context, "print(\\\"token\\\", value == 3)"), "benign token code preserved")
     require_truthy(contains(context, "\\\"estimated_tokens\\\": 5"), "non-secret token metadata preserved")
     # 3: separators in credential values do not corrupt the preserved key prefix.
-    require_truthy(contains(context, "\\\"password\\\": [REDACTED:PASSWORD]"), "credential key prefix preserved")
+    require_truthy(contains(context, "\\\"password\\\": \\\"[REDACTED:JSON_CREDENTIAL]\\\""), "quoted key and value preserved")
     # 4: embedded Markdown fences receive a strictly longer outer fence.
     require_truthy(contains(context_md, "````text"), "longer Markdown fence emitted")
     # 5: extensionless files containing NUL bytes are not packed.
