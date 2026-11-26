@@ -19,8 +19,8 @@ Prioritize copyable examples over tests: examples should model the most token-ef
 - Include/exclude selectors are constrained to the discovered repository root
 - Root (`.`) and trailing-slash selectors are normalized, and selectors containing symlinks are rejected
 - Artifact write path verified on safe local smoke data
-- Reusing an output directory overwrites current artifacts, removes stale optional context formats, and does not repack prior output
-- Artifact writes publish complete files atomically, replacing symlinks and hard links without changing their targets. Default pack directory names include a unique suffix for concurrent runs. New artifacts are owner-only (`0600`); existing regular artifact permissions are preserved.
+- Reusing an output directory overwrites current artifacts, removes stale context formats, and excludes prior output from selection. Scent refuses protected repository destinations.
+- Artifact writes publish complete files atomically, replacing symlinks and hard links without changing their targets. Default pack directory names include a unique suffix for concurrent runs. An exclusive publication lock protects explicit reuse, and `metadata.json` is written last. New artifacts are owner-only (`0600`). Existing regular artifact permissions are preserved.
 - `pack --dry-run` reports context estimates without writing files
 - Source layout: the canonical Kujo entrypoint is still `scent.kujo` at the repo root; generated `out/`, `.scent/`, and `target/` directories are ignored and should not be committed.
 
@@ -109,7 +109,7 @@ scent pack --task <text>
 ## Security Model
 
 - Redacts common secret/token patterns before pack output.
-- Applies recognized secret patterns to task text as well as selected file content before emitting artifacts.
+- Applies recognized secret patterns to task text and selected content before emitting artifacts, including common inline JSON credentials and YAML credential blocks.
 - Treat redaction as pattern-based and review `redactions.json`; it reduces exposure but does not guarantee perfect secrecy.
 - Covers common key/value secret lines plus JWT-shaped values, OpenAI-style `sk-` tokens, GitHub token prefixes, AWS access-key IDs, Stripe live secret keys, private-key blocks, and authorization headers.
 - Avoids shell interpolation from user-provided task text.

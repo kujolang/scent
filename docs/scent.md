@@ -27,7 +27,7 @@ Canonical copyable examples live in `README.md`; this file is the reference cont
 
 - `help` / `--help`: print usage
 - `pack --help`: print pack-specific usage
-- `version` / `--version`: print `Scent 1.0.0`
+- `version` / `--version`: print `Scent 1.1.0`
 - `pack`: generate a context pack
 - `pack --dry-run`: estimate the pack without writing artifacts
 - `--include` / `--exclude`: may be repeated; selectors are scoped to the discovered repository root
@@ -68,21 +68,21 @@ The structured context payload includes:
 - Generated/bulk paths are excluded from normal review sweeps unless explicitly targeted: `.git/`, `target/`, `.scent/`, and `out/`.
 - CLI parsing uses Kujo `arg_parser()` for stability.
 - `--changed`, `--staged`, and `--unstaged` boost selection priority; they are not strict filters.
-- Git metadata reflects the current working tree at the repo root discovered from the current working directory.
+- Git metadata comes from read-only commands at the discovered repository root, with a five-second timeout and 1 MiB output limit per command. Incomplete Git inspection is reported as degraded mode.
 - Run `scent` from the repository you want to pack; it discovers the repo root from the current working directory.
 - The `--target` flag selects the downstream model target, not a repo path.
-- Repeated include/exclude flags are preserved as ordered lists. Selectors cannot contain `..`, and absolute selectors must remain inside the discovered repo root.
+- Repeated include/exclude flags keep their order, with equivalent selectors scanned once. Selectors cannot contain `..`, and absolute selectors must remain inside the discovered repo root.
 - Exclusion wins over inclusion. Excluded trees are pruned before consuming the candidate cap. Selectors normalize repeated slashes, internal `.` segments, and trailing slashes. Selectors containing symlink segments are rejected, and repository traversal does not follow symlinks.
 - An explicit include directory receives its own bounded traversal, so it remains effective when the baseline candidate scan reaches its cap.
-- Existing output artifacts are overwritten, stale `context.md`/`context.json` files from a different requested format are removed, and an output directory inside the repository is excluded from candidate selection for that run.
+- Existing output artifacts are overwritten and stale context formats are removed. Output cannot target the repository root, its parents, Git metadata, a directory symlink, or a tracked artifact path. The resolved output directory is excluded from candidate selection when it is inside the repository.
 - Default output directories include a random UUID suffix in addition to the timestamp, avoiding collisions within the runtime clock’s one-second resolution. Explicit output directories retain reuse behavior.
-- Artifact publication uses a private same-directory temporary file and atomic rename. Existing artifact symlinks and hard links are replaced without writing through them. New files use mode `0600`; existing regular-file permission bits are preserved. Write failures return exit 4 and attempt temporary-file cleanup. Atomicity applies to each file, not the entire six-file pack: do not concurrently write the same output directory, and do not use a pack after a failed run.
+- Artifact publication uses a private same-directory temporary file and atomic rename. Existing artifact symlinks and hard links are replaced without writing through them. New files use mode `0600`; existing regular-file permission bits are preserved. Write failures return exit 4 and attempt temporary-file cleanup. A private lock serializes publication into each directory. Scent invalidates old `metadata.json` before updating a pack and writes new metadata last. After an interrupted writer, confirm it has exited before removing a leftover `.scent-publish.lock`. Use the pack only after the command exits successfully.
 - Extensionless files containing NUL bytes are treated as binary and omitted from pack contents.
 - Selected content and command-discovery files use repository-relative, no-follow reads capped at the runtime’s existing 8 MiB limit. Oversized, non-regular, symlinked, or unreadable content is excluded with provenance.
 - File clipping occurs after redaction and treats `--max-file-bytes` as a UTF-8 byte limit.
 - `pack --dry-run` reports `estimated_tokens` and `included_files` without writing output files.
-- Redaction coverage is reviewable in `redactions.json`; treat it as best-effort, pattern-based protection rather than a secrecy guarantee. Current coverage includes key/value secret lines, private-key blocks, authorization headers, JWT-shaped values, OpenAI-style `sk-` tokens, GitHub token prefixes, AWS access-key IDs, and Stripe live secret keys.
-- Recognized patterns in task text are sanitized before task, command-flag, and redaction metadata are emitted.
+- Redaction coverage is reviewable in `redactions.json`; treat it as best-effort, pattern-based protection rather than a secrecy guarantee. Current coverage includes key/value secret lines, inline JSON credentials with scalar values, YAML credential blocks, private-key blocks, authorization headers, JWT-shaped values, OpenAI-style `sk-` tokens, GitHub token prefixes, AWS access-key IDs, and Stripe live secret keys.
+- Recognized patterns in task text are sanitized before task, command-flag, and redaction metadata are emitted. Argument parsing failures report usage without repeating raw arguments.
 - Redaction records retain source line numbers even when private-key removal shifts emitted line positions. Provider tokens and JWTs on the same line are all sanitized.
 - Git commands use argument arrays without a shell; truncated process output degrades Git availability rather than being parsed as complete.
 - Git path lists use NUL-delimited output so whitespace and newline-bearing names retain exact identity across Git metadata and file selection.

@@ -2,6 +2,12 @@
 
 All notable changes to Scent are documented here.
 
+## Unreleased
+
+- Redact common inline JSON credentials, YAML credential blocks, and additional GitHub token prefixes. Keep raw task values out of argument errors.
+- Protect tracked files and Git metadata from pack publication. Serialize writes to reused output directories and write the completion record last.
+- Bound read-only Git inspection, deduplicate normalized selectors, and reuse deterministic candidate scores.
+
 ## [1.1.0] - 2026-10-14
 
 - Expose content-free dry-run selection metadata for host previews and normalize drive-qualified paths.
