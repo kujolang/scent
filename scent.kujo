@@ -1558,24 +1558,24 @@ func markdown_section_list(title, items, empty_line) {
 }
 
 func build_markdown(task, target, budget, generated_at, repo_root, git_info, instruction_files, selected_files, changed_files, commands, constraints, excluded_manifest, redactions, manifest, estimated_tokens) {
-    out := "# Scent Context Pack\n\n"
-    out = out + "Task: " + task + "\n\n"
-    out = out + "Target Agent: " + target + "\n\n"
-    out = out + "Budget: " + to_string(budget) + "\n\n"
-    out = out + "Generated: " + generated_at + "\n\n"
-    out = out + "Repository: " + repo_root + "\n\n"
-    out = out + "Git Branch: " + git_info["branch"] + "\n\n"
+    parts := ["# Scent Context Pack\n\n"]
+    parts = push(parts, "Task: " + task + "\n\n")
+    parts = push(parts, "Target Agent: " + target + "\n\n")
+    parts = push(parts, "Budget: " + to_string(budget) + "\n\n")
+    parts = push(parts, "Generated: " + generated_at + "\n\n")
+    parts = push(parts, "Repository: " + repo_root + "\n\n")
+    parts = push(parts, "Git Branch: " + git_info["branch"] + "\n\n")
 
     status_summary := "dirty=" + to_string(git_info["dirty"]) + " staged=" + to_string(len(git_info["staged_files"])) + " unstaged=" + to_string(len(git_info["unstaged_files"])) + " untracked=" + to_string(len(git_info["untracked_files"]))
-    out = out + "Git Status Summary: " + status_summary + "\n\n"
+    parts = push(parts, "Git Status Summary: " + status_summary + "\n\n")
 
-    out = out + "## How To Use This Pack\n\n"
-    out = out + "Use this context as the bounded task context.\n"
-    out = out + "Do not assume omitted files are irrelevant if tests or errors point elsewhere.\n"
-    out = out + "Follow project instructions first.\n"
-    out = out + "Respect the constraints and guardrails.\n"
-    out = out + "Run the listed validation commands when making changes.\n\n"
-    out = out + target_notes(target) + "\n\n"
+    parts = push(parts, "## How To Use This Pack\n\n")
+    parts = push(parts, "Use this context as the bounded task context.\n")
+    parts = push(parts, "Do not assume omitted files are irrelevant if tests or errors point elsewhere.\n")
+    parts = push(parts, "Follow project instructions first.\n")
+    parts = push(parts, "Respect the constraints and guardrails.\n")
+    parts = push(parts, "Run the listed validation commands when making changes.\n\n")
+    parts = push(parts, target_notes(target) + "\n\n")
 
     inst_rel := []
     idx := 0
@@ -1584,18 +1584,18 @@ func build_markdown(task, target, budget, generated_at, repo_root, git_info, ins
         inst_rel = push(inst_rel, path_rel(repo_root, inst_path))
         idx = idx + 1
     }
-    out = out + markdown_section_list("Project Instructions", inst_rel, "No instruction files discovered.")
+    parts = push(parts, markdown_section_list("Project Instructions", inst_rel, "No instruction files discovered."))
 
-    out = out + "## Task-Relevant Files\n\n"
+    parts = push(parts, "## Task-Relevant Files\n\n")
     idx = 0
     while idx < len(selected_files) {
         f := selected_files[idx]
-        out = out + "- " + f["path"] + " (" + f["reason"] + ", " + to_string(f["estimated_tokens"]) + " tokens)\n"
+        parts = push(parts, "- " + f["path"] + " (" + f["reason"] + ", " + to_string(f["estimated_tokens"]) + " tokens)\n")
         idx = idx + 1
     }
-    out = out + "\n"
+    parts = push(parts, "\n")
 
-    out = out + markdown_section_list("Changed Files", changed_files, "No changed files detected.")
+    parts = push(parts, markdown_section_list("Changed Files", changed_files, "No changed files detected."))
 
     test_commands := []
     build_commands := []
@@ -1609,58 +1609,58 @@ func build_markdown(task, target, budget, generated_at, repo_root, git_info, ins
         }
         idx = idx + 1
     }
-    out = out + markdown_section_list("Tests And Validation Commands", test_commands, "No validation commands were confidently detected.")
-    out = out + markdown_section_list("Build/Run Commands", build_commands, "No build/run commands were confidently detected.")
+    parts = push(parts, markdown_section_list("Tests And Validation Commands", test_commands, "No validation commands were confidently detected."))
+    parts = push(parts, markdown_section_list("Build/Run Commands", build_commands, "No build/run commands were confidently detected."))
 
-    out = out + "## Constraints And Guardrails\n\n"
+    parts = push(parts, "## Constraints And Guardrails\n\n")
     idx = 0
     while idx < len(constraints) {
         c := constraints[idx]
-        out = out + "- " + c + "\n"
+        parts = push(parts, "- " + c + "\n")
         idx = idx + 1
     }
-    out = out + "\n"
+    parts = push(parts, "\n")
 
-    out = out + "## Included File Summaries\n\n"
+    parts = push(parts, "## Included File Summaries\n\n")
     idx = 0
     while idx < len(selected_files) {
         f := selected_files[idx]
-        out = out + "- " + f["path"] + ": reason=" + f["reason"] + ", size_bytes=" + to_string(f["size_bytes"]) + ", estimated_tokens=" + to_string(f["estimated_tokens"]) + "\n"
+        parts = push(parts, "- " + f["path"] + ": reason=" + f["reason"] + ", size_bytes=" + to_string(f["size_bytes"]) + ", estimated_tokens=" + to_string(f["estimated_tokens"]) + "\n")
         idx = idx + 1
     }
-    out = out + "\n"
+    parts = push(parts, "\n")
 
-    out = out + "## Included File Contents\n\n"
+    parts = push(parts, "## Included File Contents\n\n")
     idx = 0
     while idx < len(selected_files) {
         f := selected_files[idx]
-        out = out + "### " + f["path"] + "\n\n"
+        parts = push(parts, "### " + f["path"] + "\n\n")
         fence := markdown_fence(f["content"])
-        out = out + fence + "text\n"
-        out = out + f["content"]
+        parts = push(parts, fence + "text\n")
+        parts = push(parts, f["content"])
         if !ends_with(f["content"], "\n") {
-            out = out + "\n"
+            parts = push(parts, "\n")
         }
-        out = out + fence + "\n\n"
+        parts = push(parts, fence + "\n\n")
         idx = idx + 1
     }
 
-    out = out + "## Excluded Or Truncated Content\n\n"
+    parts = push(parts, "## Excluded Or Truncated Content\n\n")
     if len(excluded_manifest) == 0 {
-        out = out + "None.\n\n"
+        parts = push(parts, "None.\n\n")
     } else {
         idx = 0
         while idx < len(excluded_manifest) {
             e := excluded_manifest[idx]
-            out = out + "- " + e["path"] + " [" + e["decision"] + "] reason=" + e["reason"] + "\n"
+            parts = push(parts, "- " + e["path"] + " [" + e["decision"] + "] reason=" + e["reason"] + "\n")
             idx = idx + 1
         }
-        out = out + "\n"
+        parts = push(parts, "\n")
     }
 
-    out = out + "## Redactions\n\n"
+    parts = push(parts, "## Redactions\n\n")
     if len(redactions) == 0 {
-        out = out + "No redactions were required.\n\n"
+        parts = push(parts, "No redactions were required.\n\n")
     } else {
         idx = 0
         while idx < len(redactions) {
@@ -1669,24 +1669,24 @@ func build_markdown(task, target, budget, generated_at, repo_root, git_info, ins
             if has_key(r, "line") {
                 line_text = to_string(r["line"])
             }
-            out = out + "- file=" + r["file"] + " line=" + line_text + " type=" + r["redaction_type"] + " placeholder=" + r["placeholder"] + "\n"
+            parts = push(parts, "- file=" + r["file"] + " line=" + line_text + " type=" + r["redaction_type"] + " placeholder=" + r["placeholder"] + "\n")
             idx = idx + 1
         }
-        out = out + "\n"
+        parts = push(parts, "\n")
     }
 
-    out = out + "## Manifest Summary\n\n"
-    out = out + "Included files: " + to_string(len(selected_files)) + "\n\n"
-    out = out + "Estimated tokens: " + to_string(estimated_tokens) + " / " + to_string(budget) + "\n\n"
+    parts = push(parts, "## Manifest Summary\n\n")
+    parts = push(parts, "Included files: " + to_string(len(selected_files)) + "\n\n")
+    parts = push(parts, "Estimated tokens: " + to_string(estimated_tokens) + " / " + to_string(budget) + "\n\n")
 
     idx = 0
     while idx < len(manifest) {
         m := manifest[idx]
-        out = out + "- " + m["path"] + " => " + m["decision"] + " (" + m["reason"] + ", score=" + to_string(m["score"]) + ", tokens=" + to_string(m["estimated_tokens"]) + ")\n"
+        parts = push(parts, "- " + m["path"] + " => " + m["decision"] + " (" + m["reason"] + ", score=" + to_string(m["score"]) + ", tokens=" + to_string(m["estimated_tokens"]) + ")\n")
         idx = idx + 1
     }
 
-    return out
+    return join(parts, "")
 }
 
 func ensure_dir(path) {
