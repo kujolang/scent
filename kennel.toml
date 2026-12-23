@@ -1,6 +1,6 @@
 [package]
 name = "scent"
-version = "1.1.0"
+version = "1.1.1"
 description = "Bounded local context packs with selection previews, provenance and redaction reporting."
 license = "MIT"
 repository = "https://github.com/kujolang/scent"

@@ -2,7 +2,9 @@
 
 All notable changes to Scent are documented here.
 
-## Unreleased
+## [1.1.1] - 2026-12-22
+
+- Verified with Kujo 1.11.0. Assemble Markdown fragments in one pass.
 
 - Redact common inline JSON credentials, YAML credential blocks, and additional GitHub token prefixes. Keep raw task values out of argument errors.
 - Protect tracked files and Git metadata from pack publication. Serialize writes to reused output directories and write the completion record last.
