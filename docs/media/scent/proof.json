@@ -1,0 +1,40 @@
+{
+  "revision": "76cf167",
+  "task": "Review the handoff from video editor to critic",
+  "encoding": "o200k_base",
+  "allRoles": 85,
+  "broadTokens": 65473,
+  "focusedTokens": 2942,
+  "fullMarkdownTokens": 34428,
+  "selected": [
+    {
+      "estimated_tokens": 274,
+      "path": "videoops/00-handoff-and-state.md",
+      "reason": "explicit include, task-term match, docs/readme",
+      "score": 250,
+      "truncated": false
+    },
+    {
+      "estimated_tokens": 1068,
+      "path": "videoops/hyperframes-editor/AGENT.md",
+      "reason": "explicit include, task-term match, docs/readme",
+      "score": 250,
+      "truncated": false
+    },
+    {
+      "estimated_tokens": 1067,
+      "path": "videoops/video-critic/AGENT.md",
+      "reason": "explicit include, task-term match, docs/readme",
+      "score": 250,
+      "truncated": false
+    },
+    {
+      "estimated_tokens": 635,
+      "path": "AGENTS.md",
+      "reason": "instruction file, docs/readme",
+      "score": 130,
+      "truncated": false
+    }
+  ],
+  "estimated": 3058
+}
