@@ -1,0 +1,17 @@
+Eighty-five agent roles. We needed two.
+
+Scent helped us cut this handoff by over ninety-five percent.
+
+The job? Review how a video editor hands work to a critic.
+
+We picked both roles and their handoff rules. Scent added project instructions.
+
+Preview the selection before you write a single file.
+
+See why each file made the cut, and check for missing lines.
+
+The task and four files came to under three thousand tokens.
+
+The full audit trail stays on disk, ready to inspect.
+
+Try Scent on your next code review.

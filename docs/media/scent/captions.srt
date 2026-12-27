@@ -1,0 +1,42 @@
+1
+00:00:00,140 --> 00:00:03,286
+Eighty-five agent roles. We needed two.
+
+2
+00:00:03,650 --> 00:00:07,561
+Scent helped us cut this handoff
+by over ninety-five percent.
+
+3
+00:00:08,100 --> 00:00:12,209
+The job? Review how a video
+editor hands work to a critic.
+
+4
+00:00:13,000 --> 00:00:17,882
+We picked both roles and their handoff
+rules. Scent added project instructions.
+
+5
+00:00:18,250 --> 00:00:21,448
+Preview the selection before
+you write a single file.
+
+6
+00:00:22,700 --> 00:00:26,435
+See why each file made the cut,
+and check for missing lines.
+
+7
+00:00:27,850 --> 00:00:31,844
+The task and four files came to
+under three thousand tokens.
+
+8
+00:00:32,650 --> 00:00:36,105
+The full audit trail stays
+on disk, ready to inspect.
+
+9
+00:00:37,550 --> 00:00:39,639
+Try Scent on your next code review.

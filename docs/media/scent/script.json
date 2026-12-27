@@ -1,0 +1,58 @@
+{
+  "model_id": "eleven_v4",
+  "voice_id": "eXpIbVcVbLo8ZJQDlDnl",
+  "settings": {
+    "stability": 0.5
+  },
+  "bed_db": 0,
+  "duck_db": 7,
+  "attack_ms": 180,
+  "release_ms": 350,
+  "cues": [
+    {
+      "start": 0.14,
+      "end": 3.32,
+      "text": "Eighty-five agent roles. We needed two."
+    },
+    {
+      "start": 3.65,
+      "end": 7.9,
+      "text": "Scent helped us cut this handoff by over ninety-five percent."
+    },
+    {
+      "start": 8.1,
+      "end": 12.65,
+      "text": "The job? Review how a video editor hands work to a critic."
+    },
+    {
+      "start": 13,
+      "end": 17.95,
+      "text": "We picked both roles and their handoff rules. Scent added project instructions."
+    },
+    {
+      "start": 18.25,
+      "end": 22.45,
+      "text": "Preview the selection before you write a single file."
+    },
+    {
+      "start": 22.7,
+      "end": 27.5,
+      "text": "See why each file made the cut, and check for missing lines."
+    },
+    {
+      "start": 27.85,
+      "end": 32.4,
+      "text": "The task and four files came to under three thousand tokens."
+    },
+    {
+      "start": 32.65,
+      "end": 37.1,
+      "text": "The full audit trail stays on disk, ready to inspect."
+    },
+    {
+      "start": 37.55,
+      "end": 41.35,
+      "text": "Try Scent on your next code review."
+    }
+  ]
+}
