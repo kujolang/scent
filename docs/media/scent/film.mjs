@@ -3,16 +3,48 @@ import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { logo } from "./brand.mjs";
 import proof from "./proof.json" with { type: "json" };
+const hero = await loadImage("hero.webp");
 const canvas = createCanvas(1920, 1080),
   c = canvas.getContext("2d");
-const bg = "#0c101e",
-  fg = "#e9edff",
-  blue = "#6986ff",
-  mint = "#81ffcc",
-  gray = "#a5afb9",
-  dim = "#303b60";
+const bg = "#fff",
+  fg = "#000",
+  gray = "#444",
+  dim = "#ccc";
 const clamp = (x) => Math.max(0, Math.min(1, x)),
   ease = (x) => 1 - (1 - clamp(x)) ** 4;
+// The website artwork stays still as the ink appears from right to left.
+const print = createCanvas(1920, 1080);
+const ctx = print.getContext("2d");
+ctx.drawImage(hero, 0, 0, 1920, 1080);
+const dots = ctx.getImageData(0, 0, 1920, 1080);
+const buckets = Array.from({ length: 30 }, () => []);
+for (let i = 0; i < dots.data.length; i += 4) {
+  const x = (i / 4) % 1920,
+    y = Math.floor(i / 7680);
+  const noise = (Math.imul(i, 2654435761) >>> 0) / 4294967296;
+  const ink = dots.data[i] < 150 && x > 900 + noise * 155;
+  dots.data[i] = dots.data[i + 1] = dots.data[i + 2] = ink ? 0 : 255;
+  dots.data[i + 3] = 0;
+  if (ink)
+    buckets[
+      Math.floor(
+        29 *
+          clamp((1920 - x) / 1350 + noise * 0.19 + 0.035 * Math.sin(y * 0.025)),
+      )
+    ].push(i);
+}
+let shown = 0;
+function artwork(q) {
+  const amount = Math.round(30 * clamp(q * 1.15));
+  if (amount !== shown) {
+    for (let k = Math.min(shown, amount); k < Math.max(shown, amount); k++)
+      for (const offset of buckets[k])
+        dots.data[offset + 3] = amount > shown ? 255 : 0;
+    ctx.putImageData(dots, 0, 0);
+    shown = amount;
+  }
+  c.drawImage(print, 0, 0);
+}
 function box(x, y, w, h, color) {
   c.fillStyle = color;
   c.fillRect(x, y, w, h);
@@ -31,16 +63,16 @@ function txt(s, x, y, size, color = fg, align = "left") {
   c.fillText(s, x, y);
   return width;
 }
-function tag(s, y, color = mint) {
+function tag(s, y, color = fg) {
   const w = s.length * 21 + 44;
   box(108, y - 32, w, 64, color);
   txt(s, 130, y, 31, bg);
 }
-function header(label, color = mint) {
-  logo(c, 110, 79, 48, true);
+function header(label, color = fg) {
+  logo(c, 110, 79, 48);
   txt("KUJO   /   SCENT", 183, 104, 30);
   txt(label, 1812, 104, 29, color, "right");
-  box(108, 162, 1704, 2, dim);
+  box(108, 162, 1704, 2, fg);
 }
 const percent =
   ((1 - proof.focusedTokens / proof.broadTokens) * 100).toFixed(1) + "%";
@@ -63,7 +95,7 @@ function doc(x, y, w, h, color) {
     );
 }
 function dotted(x, y, n, q) {
-  for (let j = 0; j < n; j++) box(x + j * 18, y, 6, 6, j / n < q ? mint : dim);
+  for (let j = 0; j < n; j++) box(x + j * 18, y, 6, 6, j / n < q ? fg : dim);
 }
 const cuts = [8, 13, 18, 22.6, 27.8, 32.6, 37.5];
 async function draw(i) {
@@ -74,44 +106,37 @@ async function draw(i) {
     header("KUJO AGENTS   /   ONE REVIEW");
     if (t < 3.5) {
       tag("ROLE CONTRACTS", 295, fg);
-      txt(t < 2.2 ? "85" : "02", 88, 560, 352, t < 2.2 ? fg : mint);
+      txt(t < 2.2 ? "85" : "02", 88, 560, 352, fg);
       txt(t < 2.2 ? "in the repo" : "needed for this task", 110, 862, 63);
     } else {
       tag("FOCUSED HANDOFF", 286);
-      txt(percent, 88, 501 + 38 * (1 - ease((t - 3.5) * 3)), 230, mint);
+      txt(percent, 88, 501 + 38 * (1 - ease((t - 3.5) * 3)), 230, fg);
       txt("fewer tokens", 108, 727, 85);
       txt("85 roles vs. 2, same guides", 110, 881, 40, fg);
       txt("Selected JSON   /   o200k_base", 110, 960, 32, gray);
       if (t > 4.05) {
-        txt("EDITOR", 1265, 817, 34, mint, "center");
-        txt("CRITIC", 1603, 817, 34, mint, "center");
+        txt("EDITOR", 1265, 817, 34, fg, "center");
+        txt("CRITIC", 1603, 817, 34, fg, "center");
       }
     }
   } else if (t < 13) {
     const q = t - 8;
-    header("LOCAL CONTEXT PACKS   /   v1.1.1");
-    txt("Scent", 92, 316, 182);
-    txt("Review the handoff.", 110, 516, 70);
-    const k = ease((q - 0.45) / 1.6);
-    dotted(690, 764, 31, k);
-    const p = clamp((q - 1.05) / 2.2);
+    artwork(q);
+    tag("KUJO   /   LOCAL CONTEXT PACKS", 201);
+    txt("Scent", 92, 380 + 42 * (1 - ease(q * 2)), 198);
+    txt("Review the handoff.", 110, 558, 62);
+    const p = clamp((q - 0.7) / 2.7);
+    dotted(143, 744, 39, p);
     for (let j = 2; j >= 0; j--)
       doc(
-        682 + 490 * (1 - (1 - p) ** 3) - 9 * j,
-        702 - 100 * Math.sin(p * Math.PI) - 6 * j,
-        76,
-        103,
-        j ? blue : mint,
+        145 + 600 * (1 - (1 - p) ** 3) - j * 9,
+        691 - 61 * Math.sin(Math.PI * p) - j * 5,
+        79,
+        105,
+        j ? gray : fg,
       );
-    for (let j = 0; j < 2; j++) {
-      const x = j ? 1300 : 110;
-      box(x, 675, 510, 167, dim);
-      box(x + 3, 678, 504, 161, bg);
-      box(x + 32, 717, 17, 17, j && p < 0.98 ? blue : mint);
-      txt(j ? "Video Critic" : "Video Editor", x + 76, 758, 49);
-    }
-    txt("DRAFT READY", 110, 918, 31, gray);
-    txt("INDEPENDENT REVIEW", 1300, 918, 31, gray);
+    txt("Video Editor", 110, 886, 40);
+    txt("Video Critic", 875, 886, 40, fg, "right");
   } else if (t < 18) {
     const q = t - 13;
     header("TWO ROLES   /   TWO GUIDES");
@@ -126,8 +151,8 @@ async function draw(i) {
       const k = ease((q - [0.1, 0.53, 1.15, 2.66][j]) * 2.35);
       if (!k) return;
       const y = 463 + j * 138;
-      doc(114, y - 36, 49, 67, j === 3 ? mint : blue);
-      txt(label, 206, y, 44, j === 3 ? mint : fg);
+      doc(114, y - 36, 49, 67, j === 3 ? fg : gray);
+      txt(label, 206, y, 44, fg);
       txt(path.slice(0, Math.ceil(path.length * k)), 527, y, 43, fg);
       box(110, y + 68, 1690 * k, 2, dim);
     });
@@ -136,13 +161,12 @@ async function draw(i) {
     header("PREVIEW   /   CLI FLAGS");
     txt("Check before writing.", 103, 279, 86);
     type("scent pack", 110, 477, 72, q * 2);
-    if (q > 0.48)
-      type("--dry-run --json", 110, 608, 72, (q - 0.48) * 1.85, mint);
-    if (q > 1.2) type("--max-files 4", 110, 739, 72, (q - 1.2) * 2, mint);
+    if (q > 0.48) type("--dry-run --json", 110, 608, 72, (q - 0.48) * 1.85, fg);
+    if (q > 1.2) type("--max-files 4", 110, 739, 72, (q - 1.2) * 2, fg);
     for (let j = 0; j < 4; j++) {
       const u = ease((q - 0.4 - j * 0.27) * 1.55);
       if (!u) continue;
-      doc(1232 + j * 126, 560 - 60 * u, 99, 135, j === 3 ? mint : blue);
+      doc(1232 + j * 126, 560 - 60 * u, 99, 135, j === 3 ? fg : gray);
     }
     txt("4 selected", 1232, 738, 53);
     txt("Use with --task and --include", 110, 911, 38, gray);
@@ -163,13 +187,7 @@ async function draw(i) {
       const y = 618 + j * 129;
       box(110, y - 64, 1690 * v, 2, dim);
       txt(key, 110, y, 46, gray);
-      txt(
-        val.slice(0, Math.ceil(val.length * v)),
-        505,
-        y,
-        j ? 53 : 41,
-        j === 2 ? mint : fg,
-      );
+      txt(val.slice(0, Math.ceil(val.length * v)), 505, y, j ? 53 : 41, fg);
     });
   } else if (t < 32.6) {
     const q = t - 27.8;
@@ -183,14 +201,14 @@ async function draw(i) {
       const y = 466 + j * 228,
         k = ease((q - 0.68 * j) * 1.25);
       txt(name, 110, y, 50);
-      txt(fmt(num) + " tokens", 1804, y, 55, j ? mint : fg, "right");
+      txt(fmt(num) + " tokens", 1804, y, 55, fg, "right");
       box(110, y + 62, 1694, 58, dim);
       box(
         110,
         y + 62,
         ((1694 * num) / proof.broadTokens) * k,
         58,
-        j ? mint : blue,
+        j ? fg : gray,
       );
     });
     txt(
@@ -217,24 +235,25 @@ async function draw(i) {
       const v = ease((q - 0.13 * j) * 2.8);
       if (!v) continue;
       const y = 454 + j * 84;
-      box(113, y - 15, 30, 30, j === 2 || j === 4 ? mint : blue);
+      box(113, y - 15, 30, 30, j === 2 || j === 4 ? fg : gray);
       txt(s.slice(0, Math.ceil(v * s.length)), 181, y, 46);
     }
     if (q > 0.65) {
       dotted(703, 624, 18, ease((q - 0.65) * 1.4));
-      txt("Inspect omissions.", 1072, 620, 51, mint);
+      txt("Inspect omissions.", 1072, 620, 51, fg);
     }
     if (q > 1.75) {
       dotted(703, 793, 18, ease((q - 1.75) * 1.4));
-      txt("Check redactions.", 1072, 789, 51, mint);
+      txt("Check redactions.", 1072, 789, 51, fg);
     }
   } else {
     const q = t - 37.5;
-    logo(c, 614, 275 + 32 * (1 - ease(q * 2)), 183, true);
-    txt("Scent", 846, 360, 158);
-    txt("github.com/kujolang/scent", 960, 623, 59, mint, "center");
-    dotted(681, 750, 32, ease(q * 0.8));
-    txt("BUILT WITH KUJO", 960, 847, 34, fg, "center");
+    artwork(q);
+    logo(c, 110, 356, 158);
+    txt("Scent", 312, 430, 142);
+    box(110, 615, 790 * ease(q * 2.4), 98, fg);
+    if (q > 0.34) txt("github.com/kujolang/scent", 505, 664, 44, bg, "center");
+    txt("BUILT WITH KUJO", 110, 822, 37);
   }
   for (const cut of cuts) {
     const p = (t - cut) * 5 + 0.5;
@@ -246,7 +265,7 @@ async function draw(i) {
         1080 * clamp(k * 2 - 1),
         121,
         1080 * (1 - Math.abs(2 * k - 1)),
-        dim,
+        fg,
       );
     }
   }
